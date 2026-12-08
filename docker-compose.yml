@@ -1,0 +1,22 @@
+# Build and run from this folder:  docker compose up -d --build
+# Then open http://<server>:8095/setup once to enter your AP EasyPower login.
+name: solar-dashboard
+services:
+  solar-dashboard:
+    build: .
+    image: solar-dashboard:latest
+    container_name: solar-dashboard
+    restart: unless-stopped
+    ports:
+      - "8095:8080"
+    volumes:
+      - ./data:/data
+    environment:
+      TZ: "America/Denver"          # your time zone
+      LATITUDE: "39.7"              # rough location, only for sunrise/sunset
+      LONGITUDE: "-105.0"
+      POLL_SECONDS: "180"           # how often to read the cloud (min 60)
+      GRID_SIGN: "1"                # "-1" if buying/sending look swapped
+      ELECTRICITY_PRICE: "0.15"     # per kWh, for the savings estimate
+      DASHBOARD_TITLE: "Solar"
+      DEMO: "0"                     # "1" = fake data, no login needed

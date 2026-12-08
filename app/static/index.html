@@ -1,0 +1,999 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Solar</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --bg-0: #07090d;
+    --bg-1: #0d1118;
+    --card: rgba(255,255,255,0.045);
+    --line: rgba(255,255,255,0.08);
+    --grid: rgba(255,255,255,0.07);
+    --text-primary: #f3f2ee;
+    --text-secondary: #b9bcc4;
+    --text-muted: #7d828d;
+    --solar: #f2a60d;       /* amber  - your panels */
+    --solar-soft: rgba(242,166,13,.18);
+    --home: #3d8ff0;        /* blue   - your house */
+    --grid-c: #9085e9;      /* violet - the utility grid */
+    --good: #2fbf71;
+    --warn: #e3a008;
+    --bad: #e66767;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: var(--bg-0); color: var(--text-primary);
+    font-family: "Amazon Ember", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
+  .num { font-variant-numeric: tabular-nums; }
+
+  /* fixed 1280x800 stage, scaled to fit any screen */
+  #stage { position: absolute; left: 0; top: 0; width: 1280px; height: 800px; transform-origin: 0 0;
+    padding: 26px 28px; overflow: hidden; transition: filter 2s; }
+  #stage.dim { filter: brightness(.55) saturate(.8); }
+  .backdrop { position: absolute; inset: 0; z-index: -1; overflow: hidden;
+    background: radial-gradient(1200px 700px at 50% 120%, #101826 0%, var(--bg-1) 45%, var(--bg-0) 100%); }
+  .glow { position: absolute; border-radius: 50%; filter: blur(80px); transition: opacity 3s; }
+  .glow.sun { width: 620px; height: 620px; left: -140px; top: -260px; background: #f2a60d; opacity: .10; }
+  .glow.home { width: 520px; height: 520px; right: -160px; bottom: -260px; background: #3d8ff0; opacity: .10; }
+
+  /* header */
+  header { display: flex; align-items: center; justify-content: space-between; height: 60px; }
+  .brand { display: flex; align-items: center; gap: 14px; min-width: 330px; }
+  .logo { width: 42px; height: 42px; border-radius: 13px; display: grid; place-items: center;
+    background: linear-gradient(140deg, #f7b733, #e8590c); box-shadow: 0 6px 22px rgba(242,166,13,.35); }
+  .brand h1 { font-size: 24px; font-weight: 650; letter-spacing: .01em; }
+  .pill { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; color: var(--text-secondary); margin-top: 3px; }
+  .pill i { width: 8px; height: 8px; border-radius: 50%; background: var(--good); animation: pulse 2.4s infinite; }
+  .pill.stale i { background: var(--warn); animation: none; }
+  .pill.error i { background: var(--bad); animation: none; }
+  @keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(47,191,113,.55); } 70% { box-shadow: 0 0 0 9px rgba(47,191,113,0); } 100% { box-shadow: 0 0 0 0 rgba(47,191,113,0); } }
+
+  .tabs { display: flex; gap: 4px; padding: 5px; border-radius: 16px; background: var(--card); border: 1px solid var(--line); }
+  .tab { font-size: 17px; font-weight: 550; color: var(--text-secondary); padding: 11px 26px; border-radius: 12px;
+    cursor: pointer; transition: background .3s, color .3s; }
+  .tab.on { background: rgba(255,255,255,.11); color: var(--text-primary); }
+  .clock { text-align: right; min-width: 330px; }
+  .clock b { font-size: 40px; font-weight: 300; letter-spacing: -.01em; display: block; line-height: 1; }
+  .clock span { font-size: 14px; color: var(--text-muted); }
+
+  /* views */
+  .views { position: relative; height: 676px; margin-top: 16px; transition: transform 2s; }
+  .view { position: absolute; inset: 0; opacity: 0; transform: translateX(30px); pointer-events: none;
+    transition: opacity .45s ease, transform .45s ease; }
+  .notrans .view, .notrans .tab, .notrans .dotnav i { transition: none !important; }
+  .view.on { opacity: 1; transform: none; pointer-events: auto; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 24px; position: relative; overflow: hidden; }
+  .card h3 { font-size: 15px; font-weight: 550; color: var(--text-secondary); letter-spacing: .02em; }
+  .k { font-size: 14px; color: var(--text-muted); }
+
+  /* live view */
+  .live { display: grid; grid-template-columns: 772px 1fr; gap: 18px; height: 100%; }
+  .flow svg { width: 100%; height: 100%; display: block; }
+  .flow .lbl { fill: var(--text-secondary); font-size: 17px; font-weight: 550; letter-spacing: .06em; }
+  .flow .val { fill: var(--text-primary); font-size: 40px; font-weight: 650; }
+  .flow .unit { fill: var(--text-secondary); font-size: 20px; font-weight: 400; }
+  .flow .sub { fill: var(--text-muted); font-size: 15px; }
+  .dots { fill: none; stroke-linecap: round; stroke-dasharray: 0.1 18; animation: flow linear infinite; transition: opacity 1s; }
+  @keyframes flow { to { stroke-dashoffset: -18.1; } }
+  .side { display: grid; grid-template-rows: 196px 1fr 1fr; gap: 18px; }
+  .sun-card { padding: 18px 22px; }
+  .sun-card .times { display: flex; justify-content: space-between; font-size: 14px; color: var(--text-muted); margin-top: -4px; }
+  .stat { padding: 20px 24px; display: flex; flex-direction: column; }
+  .stat .big { font-size: 48px; font-weight: 650; line-height: 1.05; margin-top: 8px; }
+  .stat .big small, .chip b small, .mini b small, .det .big small, .totals b small {
+    font-weight: 400; color: var(--text-secondary); margin-left: 4px; }
+  .stat .big small { font-size: 20px; }
+  .stat .note { font-size: 14px; color: var(--text-muted); margin-top: 4px; }
+  .spark { position: absolute; left: 0; right: 0; bottom: 0; width: 100%; height: 74px; }
+  .ringrow { display: flex; align-items: center; gap: 22px; margin-top: 10px; }
+  .ring { width: 124px; height: 124px; flex: none; }
+  .mini { display: flex; flex-direction: column; gap: 10px; }
+  .mini div { font-size: 14px; color: var(--text-muted); }
+  .mini b { display: block; font-size: 24px; color: var(--text-primary); font-weight: 600; }
+  .mini b small { font-size: 14px; }
+
+  /* today view */
+  .today { display: grid; grid-template-rows: 112px 1fr; gap: 18px; height: 100%; }
+  .chips { display: grid; grid-template-columns: repeat(5, 1fr); gap: 18px; }
+  .chip { padding: 18px 22px; }
+  .chip b { display: block; font-size: 34px; font-weight: 650; margin-top: 6px; }
+  .chip b small { font-size: 16px; }
+  .chip .dot { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 7px; }
+  .bigchart { padding: 20px 24px 14px; display: flex; flex-direction: column; }
+  .bigchart .top { display: flex; justify-content: space-between; align-items: center; }
+  .legend { display: flex; gap: 20px; font-size: 14px; color: var(--text-secondary); }
+  .legend span { display: inline-flex; align-items: center; gap: 7px; }
+  .legend i { width: 14px; height: 4px; border-radius: 2px; display: inline-block; }
+  #chart { flex: 1; position: relative; margin-top: 8px; touch-action: none; }
+  #chart svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+  .tip { position: absolute; top: 4px; pointer-events: none; background: rgba(20,24,32,.95); border: 1px solid var(--line);
+    border-radius: 14px; padding: 12px 16px; font-size: 15px; line-height: 1.6; display: none; min-width: 180px;
+    box-shadow: 0 10px 30px rgba(0,0,0,.45); }
+  .tip .t { font-size: 13px; color: var(--text-muted); }
+  .tip .r { display: flex; justify-content: space-between; gap: 18px; }
+  .tip .r span { color: var(--text-secondary); display: inline-flex; align-items: center; gap: 7px; }
+  .tip .r i { width: 9px; height: 9px; border-radius: 3px; display: inline-block; }
+  .mixbar { height: 12px; border-radius: 8px; overflow: hidden; display: flex; gap: 2px; background: rgba(255,255,255,.06); margin-top: 12px; }
+  .mixbar div { height: 100%; transition: width 1s; }
+  .mixcap { display: flex; justify-content: space-between; font-size: 13px; color: var(--text-muted); margin-top: 7px; }
+
+  /* details view */
+  .details { display: grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: 1fr 1fr; gap: 18px; height: 100%; }
+  .det { padding: 22px 24px; display: flex; flex-direction: column; }
+  .det .big { font-size: 46px; font-weight: 650; margin-top: 10px; }
+  .det .big small { font-size: 20px; }
+  .det .note { font-size: 14px; color: var(--text-muted); margin-top: 6px; line-height: 1.45; }
+  .gauge { width: 100%; height: 120px; margin-top: auto; }
+  .inputs { display: flex; flex-direction: column; gap: 18px; margin-top: 18px; }
+  .inp .row { display: flex; justify-content: space-between; align-items: baseline; font-size: 15px; color: var(--text-secondary); }
+  .inp .row b { color: var(--text-primary); font-size: 22px; font-weight: 600; }
+  .inp .bar { height: 12px; border-radius: 8px; background: rgba(255,255,255,.06); margin-top: 8px; overflow: hidden; }
+  .inp .bar div { height: 100%; border-radius: 8px; background: linear-gradient(90deg, #c98500, #f7b733); transition: width 1s; }
+  .totals { display: flex; flex-direction: column; gap: 12px; margin-top: 16px; }
+  .totals div { display: flex; justify-content: space-between; align-items: baseline; font-size: 15px; color: var(--text-secondary); }
+  .totals b { font-size: 24px; color: var(--text-primary); font-weight: 600; }
+  .totals b small { font-size: 14px; }
+
+  /* history view */
+  .history { display: grid; grid-template-rows: 112px 1fr; gap: 18px; height: 100%; }
+  .hmain { display: grid; grid-template-columns: 1fr 372px; gap: 18px; min-height: 0; }
+  .hchart { padding: 20px 24px 16px; display: flex; flex-direction: column; }
+  .hchart .top { display: flex; justify-content: space-between; align-items: center; }
+  .seg { display: flex; gap: 3px; padding: 4px; border-radius: 12px; background: rgba(255,255,255,.05); }
+  .seg div { font-size: 14px; color: var(--text-secondary); padding: 7px 14px; border-radius: 9px; cursor: pointer; }
+  .seg div.on { background: rgba(255,255,255,.12); color: var(--text-primary); }
+  #hsvg { flex: 1; width: 100%; margin-top: 10px; display: block; }
+  #hsvg .bar { cursor: pointer; transition: opacity .3s; }
+  .hday { padding: 22px 24px; display: flex; flex-direction: column; }
+  .hday .date { font-size: 26px; font-weight: 650; margin-top: 6px; }
+  .hday .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 18px; margin-top: 16px; }
+  .hday .grid2 div { font-size: 13px; color: var(--text-muted); }
+  .hday .grid2 b { display: block; font-size: 24px; color: var(--text-primary); font-weight: 600; margin-top: 2px; }
+  .hday .grid2 b small { font-size: 13px; color: var(--text-secondary); font-weight: 400; margin-left: 3px; }
+  #dsvg { width: 100%; height: 150px; margin-top: auto; display: block; }
+  .empty { fill: var(--text-muted); font-size: 16px; }
+
+  .banner { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); background: rgba(90,30,30,.92);
+    border: 1px solid rgba(230,103,103,.4); padding: 10px 18px; border-radius: 12px; font-size: 15px; display: none; z-index: 5; }
+  .banner.show { display: block; }
+  .demo-tag { color: var(--warn); font-weight: 600; }
+  .dotnav { position: absolute; left: 50%; bottom: 7px; transform: translateX(-50%); display: flex; gap: 8px; }
+  .dotnav i { width: 7px; height: 7px; border-radius: 50%; background: rgba(255,255,255,.18); transition: background .3s, width .3s; }
+  .dotnav i.on { background: rgba(255,255,255,.7); width: 22px; border-radius: 4px; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <div class="backdrop"><div class="glow sun" id="glow-sun"></div><div class="glow home"></div></div>
+
+  <header>
+    <div class="brand">
+      <div class="logo"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6"/></svg></div>
+      <div><h1 id="title">Solar</h1><div class="pill" id="pill"><i></i><span id="pill-text">Connecting…</span></div></div>
+    </div>
+    <nav class="tabs" id="tabs">
+      <div class="tab on" data-v="0">Live</div>
+      <div class="tab" data-v="1">Today</div>
+      <div class="tab" data-v="2">History</div>
+      <div class="tab" data-v="3">Details</div>
+    </nav>
+    <div class="clock"><b class="num" id="clock">--:--</b><span id="date"></span></div>
+  </header>
+
+  <div class="views" id="views">
+    <!-- LIVE -->
+    <section class="view on" id="v0">
+      <div class="live">
+        <div class="card flow">
+          <svg id="flow" viewBox="0 0 772 676" role="img" aria-label="Live energy flow between solar, home and grid"></svg>
+        </div>
+        <div class="side">
+          <div class="card sun-card">
+            <h3>Sun today</h3>
+            <svg id="sunarc" viewBox="0 0 420 120" style="width:100%;height:128px;display:block"></svg>
+            <div class="times"><span id="sunrise">Sunrise --:--</span><span id="daylight"></span><span id="sunset">Sunset --:--</span></div>
+          </div>
+          <div class="card stat">
+            <h3>Produced today</h3>
+            <div class="big num"><span id="s-prod">–</span><small>kWh</small></div>
+            <div class="note" id="s-peak"></div>
+            <svg class="spark" id="spark" viewBox="0 0 420 74" preserveAspectRatio="none"></svg>
+          </div>
+          <div class="card stat">
+            <h3>Powered by your panels today</h3>
+            <div class="ringrow">
+              <svg class="ring" id="ring" viewBox="0 0 124 124"></svg>
+              <div class="mini">
+                <div>Used by home<b class="num" id="s-cons">–</b></div>
+                <div>From the grid<b class="num" id="s-imp">–</b></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TODAY -->
+    <section class="view" id="v1">
+      <div class="today">
+        <div class="chips">
+          <div class="card chip"><div class="k"><span class="dot" style="background:var(--solar)"></span>Produced</div><b class="num" id="c-prod">–</b></div>
+          <div class="card chip"><div class="k"><span class="dot" style="background:var(--home)"></span>Home used</div><b class="num" id="c-cons">–</b></div>
+          <div class="card chip"><div class="k"><span class="dot" style="background:var(--grid-c)"></span>From grid</div><b class="num" id="c-imp">–</b></div>
+          <div class="card chip"><div class="k">Peak solar</div><b class="num" id="c-peak">–</b></div>
+          <div class="card chip"><div class="k">Sent to grid</div><b class="num" id="c-exp">–</b></div>
+        </div>
+        <div class="card bigchart">
+          <div class="top">
+            <h3>Power through the day <span class="k">· touch the chart to explore</span></h3>
+            <div class="legend">
+              <span><i style="background:var(--solar)"></i>Solar</span>
+              <span><i style="background:var(--home)"></i>Home</span>
+              <span><i style="background:var(--grid-c)"></i>From grid</span>
+            </div>
+          </div>
+          <div id="chart"><svg id="chartsvg" viewBox="0 0 1176 420" preserveAspectRatio="none"></svg><div class="tip" id="tip"></div></div>
+          <div class="mixbar" id="mixbar"><div style="background:var(--solar);width:0"></div><div style="background:var(--grid-c);width:0"></div></div>
+          <div class="mixcap"><span id="mix-a">Home energy from solar</span><span id="mix-b"></span></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- HISTORY -->
+    <section class="view" id="v2">
+      <div class="history">
+        <div class="chips">
+          <div class="card chip"><div class="k"><span class="dot" style="background:var(--solar)"></span>Solar recorded</div><b class="num" id="h-total">–</b></div>
+          <div class="card chip"><div class="k">Average per day</div><b class="num" id="h-avg">–</b></div>
+          <div class="card chip"><div class="k">Best day</div><b class="num" id="h-best">–</b></div>
+          <div class="card chip"><div class="k">Home on solar</div><b class="num" id="h-share">–</b></div>
+          <div class="card chip"><div class="k">Est. savings</div><b class="num" id="h-save">–</b></div>
+        </div>
+        <div class="hmain">
+          <div class="card hchart">
+            <div class="top">
+              <h3 id="h-title">Daily energy <span class="k">· tap a bar for details</span></h3>
+              <div class="seg" id="hseg"><div class="on" data-r="30">30 days</div><div data-r="90">90 days</div><div data-r="m">Months</div></div>
+            </div>
+            <div class="legend" style="margin-top:10px">
+              <span><i style="background:var(--solar)"></i>Solar used by home</span>
+              <span><i style="background:var(--grid-c)"></i>Bought from grid</span>
+              <span><i style="background:rgba(242,166,13,.35)"></i>Solar (no meter data)</span>
+            </div>
+            <svg id="hsvg" viewBox="0 0 786 420" preserveAspectRatio="xMidYMid meet"></svg>
+          </div>
+          <div class="card hday">
+            <h3 id="hd-kind">Selected day</h3>
+            <div class="date" id="hd-date">–</div>
+            <div class="grid2">
+              <div>Produced<b class="num" id="hd-prod">–</b></div>
+              <div>Home used<b class="num" id="hd-cons">–</b></div>
+              <div>From grid<b class="num" id="hd-imp">–</b></div>
+              <div>Peak<b class="num" id="hd-peak">–</b></div>
+              <div>On solar<b class="num" id="hd-share">–</b></div>
+              <div>Est. saved<b class="num" id="hd-save">–</b></div>
+            </div>
+            <svg id="dsvg" viewBox="0 0 324 150" preserveAspectRatio="none"></svg>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- DETAILS -->
+    <section class="view" id="v3">
+      <div class="details">
+        <div class="card det">
+          <h3>Grid voltage</h3>
+          <div class="big num"><span id="d-volt">–</span><small>V</small></div>
+          <div class="note" id="volt-note">Normal range 114 – 126 V</div>
+          <svg class="gauge" id="g-volt" viewBox="0 0 300 120"></svg>
+        </div>
+        <div class="card det">
+          <h3>Grid frequency</h3>
+          <div class="big num"><span id="d-freq">–</span><small>Hz</small></div>
+          <div class="note" id="freq-note">Should stay very close to 60.00 Hz</div>
+          <svg class="gauge" id="g-freq" viewBox="0 0 300 120"></svg>
+        </div>
+        <div class="card det">
+          <h3>Panel inputs right now</h3>
+          <div class="inputs" id="inputs"><div class="note">Waiting for the inverter…</div></div>
+          <div class="note" id="inputs-note" style="margin-top:auto"></div>
+        </div>
+        <div class="card det">
+          <h3>Grid line</h3>
+          <div class="big num"><span id="d-amp">–</span><small>A</small></div>
+          <div class="note" id="d-pf"></div>
+        </div>
+        <div class="card det">
+          <h3>Solar totals</h3>
+          <div class="totals" id="tot-solar"></div>
+        </div>
+        <div class="card det">
+          <h3>Meter totals</h3>
+          <div class="totals" id="tot-meter"></div>
+          <div class="note" id="d-upd" style="margin-top:auto"></div>
+        </div>
+      </div>
+    </section>
+    <div class="banner" id="banner"></div>
+  </div>
+  <div class="dotnav" id="dotnav"><i class="on"></i><i></i><i></i><i></i></div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+  var $ = function (id) { return document.getElementById(id); };
+  var NS = "http://www.w3.org/2000/svg";
+  var last = null, view = 0, idleTimer = null, scrubbing = false;
+
+  // ---------------------------------------------------------- helpers
+  function el(name, attrs, parent) {
+    var e = document.createElementNS(NS, name);
+    for (var k in attrs) e.setAttribute(k, attrs[k]);
+    if (parent) parent.appendChild(e);
+    return e;
+  }
+  function clear(node) { while (node.firstChild) node.removeChild(node.firstChild); }
+  function pad(n) { return (n < 10 ? "0" : "") + n; }
+  function hhmm(d) { return pad(d.getHours()) + ":" + pad(d.getMinutes()); }
+  function toMin(t) { var p = t.split(":"); return (+p[0]) * 60 + (+p[1]); }
+  function num(v) { return typeof v === "number" && !isNaN(v); }
+  function kwh(v) { return num(v) ? v.toFixed(v < 10 ? 2 : 1) : "–"; }
+  function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
+  function cssVar(n) { return getComputedStyle(document.documentElement).getPropertyValue(n).trim(); }
+  function kwhHtml(v) { return num(v) ? kwh(v) + "<small>kWh</small>" : "–"; }
+
+  // smooth number animation
+  var tweens = {};
+  function tween(id, to, digits) {
+    var node = $(id);
+    if (!num(to)) { node.textContent = "–"; tweens[id] = null; return; }
+    var from = tweens[id] && num(tweens[id].v) ? tweens[id].v : to, t0 = performance.now(), state = { v: from };
+    tweens[id] = state;
+    (function step(t) {
+      if (tweens[id] !== state) return;
+      var k = Math.min(1, (t - t0) / 900), e = 1 - Math.pow(1 - k, 3);
+      state.v = from + (to - from) * e;
+      node.textContent = state.v.toFixed(digits);
+      if (k < 1) requestAnimationFrame(step); else state.v = to;
+    })(t0);
+  }
+
+  // ---------------------------------------------------------- stage scaling
+  function fit() {
+    var s = Math.min(window.innerWidth / 1280, window.innerHeight / 800), st = $("stage");
+    st.style.transform = "scale(" + s + ")";
+    st.style.left = ((window.innerWidth - 1280 * s) / 2) + "px";
+    st.style.top = ((window.innerHeight - 800 * s) / 2) + "px";
+  }
+  window.addEventListener("resize", fit); fit();
+
+  // ---------------------------------------------------------- clock, night dim, burn-in drift
+  var DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+  var MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+  function tick() {
+    var d = new Date(), h = d.getHours(), m = d.getMinutes();
+    $("clock").textContent = hhmm(d);
+    $("date").textContent = DAYS[d.getDay()] + ", " + MONTHS[d.getMonth()] + " " + d.getDate();
+    $("stage").classList.toggle("dim", h >= 22 || h < 6);
+    $("views").style.transform = "translate(" + ((m % 5) - 2) + "px," + ((Math.floor(m / 5) % 3) - 1) + "px)";
+    if (last) sunArc(last);
+  }
+
+  // ---------------------------------------------------------- views + swipe
+  function show(v) {
+    view = (v + 4) % 4;
+    var tabs = $("tabs").children, dots = $("dotnav").children;
+    for (var i = 0; i < 4; i++) {
+      tabs[i].classList.toggle("on", i === view);
+      dots[i].classList.toggle("on", i === view);
+      $("v" + i).classList.toggle("on", i === view);
+    }
+    if (view === 1 && last && last.snapshot) drawChart(last.snapshot);
+    if (view === 2) loadHistory();
+    clearTimeout(idleTimer);
+    if (view !== 0) idleTimer = setTimeout(function () { show(0); }, 90000);  // back to Live after 1.5 min
+  }
+  $("tabs").addEventListener("click", function (e) {
+    var t = e.target.getAttribute("data-v"); if (t !== null) show(+t);
+  });
+  var tx = null, ty = null;
+  $("views").addEventListener("touchstart", function (e) { tx = e.touches[0].clientX; ty = e.touches[0].clientY; }, { passive: true });
+  $("views").addEventListener("touchend", function (e) {
+    if (tx === null) return;
+    var dx = e.changedTouches[0].clientX - tx, dy = e.changedTouches[0].clientY - ty;
+    if (Math.abs(dx) > 90 && Math.abs(dx) > Math.abs(dy) * 1.5 && !scrubbing) show(view + (dx < 0 ? 1 : -1));
+    tx = null;
+  }, { passive: true });
+
+  // ---------------------------------------------------------- live flow diagram
+  var F = {}, R = 68;
+  var NODES = {
+    solar: { x: 386, y: 172, c: "var(--solar)", v: "--solar", label: "SOLAR" },
+    grid: { x: 150, y: 462, c: "var(--grid-c)", v: "--grid-c", label: "GRID" },
+    home: { x: 622, y: 462, c: "var(--home)", v: "--home", label: "HOME" }
+  };
+  var ICONS = {
+    solar: '<g fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><circle cx="0" cy="0" r="9"/><path d="M0 -21v5M0 16v5M-21 0h5M16 0h5M-15 -15l3.5 3.5M11.5 11.5l3.5 3.5M-15 15l3.5-3.5M11.5 -11.5l3.5-3.5"/></g>',
+    grid: '<g fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"><path d="M-11 21l6-42h10l6 42M-15 -9h30M-17 5h34M-6 -21l12 12M6 -21l-12 12"/></g>',
+    home: '<g fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"><path d="M-20 -1l20-18 20 18M-14 -7v27h28v-27"/><path d="M-5 20v-11h10v11"/></g>'
+  };
+  function edge(a, b, bend) {
+    var dx = b.x - a.x, dy = b.y - a.y, L = Math.sqrt(dx * dx + dy * dy), ux = dx / L, uy = dy / L;
+    var sx = a.x + ux * (R + 12), sy = a.y + uy * (R + 12), ex = b.x - ux * (R + 12), ey = b.y - uy * (R + 12);
+    var mx = (sx + ex) / 2 - uy * bend, my = (sy + ey) / 2 + ux * bend;
+    return "M" + sx.toFixed(1) + "," + sy.toFixed(1) + " Q" + mx.toFixed(1) + "," + my.toFixed(1) + " " + ex.toFixed(1) + "," + ey.toFixed(1);
+  }
+  function buildFlow() {
+    var svg = $("flow"), defs = el("defs", {}, svg);
+    ["solar", "grid", "home"].forEach(function (k) {
+      var g = el("radialGradient", { id: "rg-" + k }, defs);
+      el("stop", { offset: "0%", "stop-color": cssVar(NODES[k].v), "stop-opacity": ".30" }, g);
+      el("stop", { offset: "100%", "stop-color": cssVar(NODES[k].v), "stop-opacity": "0" }, g);
+    });
+    el("text", { x: 34, y: 50, class: "lbl", style: "font-size:14px;fill:var(--text-muted)" }, svg).textContent = "LIVE ENERGY FLOW";
+
+    var paths = { sh: edge(NODES.solar, NODES.home, -28), gh: edge(NODES.grid, NODES.home, 0), sg: edge(NODES.solar, NODES.grid, 28) };
+    for (var k in paths) el("path", { d: paths[k], fill: "none", stroke: "rgba(255,255,255,.07)", "stroke-width": 3, "stroke-linecap": "round" }, svg);
+    F.sh = el("path", { d: paths.sh, class: "dots", stroke: "var(--solar)" }, svg);
+    F.gh = el("path", { d: paths.gh, class: "dots", stroke: "var(--grid-c)" }, svg);
+    F.sg = el("path", { d: paths.sg, class: "dots", stroke: "var(--solar)" }, svg);
+
+    var cx = (NODES.solar.x + NODES.grid.x + NODES.home.x) / 3, cy = (NODES.solar.y + NODES.grid.y + NODES.home.y) / 3 + 26;
+    F.centerVal = el("text", { x: cx, y: cy, "text-anchor": "middle", class: "val num", style: "font-size:38px" }, svg);
+    el("text", { x: cx, y: cy + 26, "text-anchor": "middle", class: "sub" }, svg).textContent = "of home on sun now";
+
+    F.circ = 2 * Math.PI * (R - 2);
+    ["solar", "grid", "home"].forEach(function (k) {
+      var n = NODES[k], g = el("g", { transform: "translate(" + n.x + "," + n.y + ")" }, svg);
+      F[k + "Halo"] = el("circle", { r: R + 40, fill: "url(#rg-" + k + ")", style: "transition:opacity 1.5s" }, g);
+      el("circle", { r: R, fill: "rgba(12,15,21,.94)", stroke: "rgba(255,255,255,.09)", "stroke-width": 5 }, g);
+      F[k + "Arc"] = el("circle", { r: R - 2, fill: "none", stroke: n.c, "stroke-width": 5, "stroke-linecap": "round",
+        "stroke-dasharray": "0 " + F.circ, transform: "rotate(-90)", style: "opacity:0;transition:stroke-dasharray 1.2s ease, opacity .6s" }, g);
+      var icon = el("g", { style: "color:" + n.c, transform: "translate(0,-12)" }, g);
+      icon.innerHTML = ICONS[k];
+      el("text", { y: 36, "text-anchor": "middle", class: "lbl", style: "font-size:12px;fill:var(--text-muted)" }, g).textContent = n.label;
+      var above = k === "solar";
+      F[k + "Val"] = el("text", { y: above ? -R - 50 : R + 50, "text-anchor": "middle", class: "val num" }, g);
+      F[k + "Sub"] = el("text", { y: above ? -R - 24 : R + 76, "text-anchor": "middle", class: "sub" }, g);
+    });
+  }
+  function setArc(node, frac) {
+    node.setAttribute("stroke-dasharray", (F.circ * clamp(frac, 0, 1)).toFixed(1) + " " + F.circ);
+    node.style.opacity = frac > 0.01 ? 1 : 0;   // no stray dot when empty
+  }
+  function setFlow(path, w) {
+    if (!num(w) || w < 4) { path.style.opacity = 0; return; }
+    path.style.opacity = 1;
+    path.setAttribute("stroke-width", clamp(5 + w / 70, 5, 13).toFixed(1));
+    path.style.animationDuration = clamp(9 / Math.sqrt(w), 0.35, 2.4).toFixed(2) + "s";  // more watts, faster dots
+  }
+  function wattsText(node, w) {
+    if (!num(w)) { node.textContent = "–"; return; }
+    node.innerHTML = Math.round(Math.abs(w)) + '<tspan class="unit" dx="6">W</tspan>';
+  }
+  function renderFlow(s) {
+    var n = s.stale_day ? { solar: 0, home: null, grid: null } : s.now;
+    var solar = n.solar || 0, home = n.home, grid = n.grid, meter = s.mode === "meter", cap = s.capacity || 600;
+    var toHome = meter && num(home) ? Math.min(solar, home) : solar;
+    var exp = meter && num(grid) && grid < 0 ? -grid : 0;
+    var imp = meter && num(grid) && grid > 0 ? grid : 0;
+    setFlow(F.sh, toHome); setFlow(F.gh, imp); setFlow(F.sg, exp);
+
+    wattsText(F.solarVal, solar);
+    wattsText(F.homeVal, meter ? home : null);
+    wattsText(F.gridVal, meter && num(grid) ? Math.abs(grid) : null);
+    F.solarSub.textContent = s.inverter_online === false ? "inverter asleep" : Math.round(solar / cap * 100) + "% of " + cap + " W max";
+    F.homeSub.textContent = meter ? "using now" : "needs APmeter";
+    F.gridSub.textContent = !meter ? "" : (exp > 3 ? "sending to grid" : (imp > 3 ? "buying from grid" : "balanced"));
+    setArc(F.solarArc, solar / cap);
+    F.homeArc.setAttribute("stroke", "var(--solar)");
+    setArc(F.homeArc, meter && home > 0 ? toHome / home : 0);
+    setArc(F.gridArc, meter && home > 0 ? imp / home : 0);
+    F.solarHalo.style.opacity = clamp(0.25 + solar / 300, 0.25, 1);
+    F.gridHalo.style.opacity = imp > 3 ? 0.9 : 0.25;
+    F.homeHalo.style.opacity = 0.7;
+    var share = meter && home > 0 ? Math.round(toHome / home * 100) : null;
+    F.centerVal.textContent = share === null ? "–" : share + "%";
+    $("glow-sun").style.opacity = (0.05 + 0.22 * clamp(solar / cap, 0, 1)).toFixed(3);
+  }
+
+  // ---------------------------------------------------------- sun arc
+  function sunTimes(date, lat, lon) {
+    var rad = Math.PI / 180;
+    var J = Date.UTC(date.getFullYear(), date.getMonth(), date.getDate(), 12) / 86400000 + 2440587.5;
+    var Js = Math.round(J - 2451545.0) - lon / 360;
+    var M = (357.5291 + 0.98560028 * Js) % 360;
+    var C = 1.9148 * Math.sin(M * rad) + 0.02 * Math.sin(2 * M * rad) + 0.0003 * Math.sin(3 * M * rad);
+    var lam = (M + C + 180 + 102.9372) % 360;
+    var Jt = 2451545 + Js + 0.0053 * Math.sin(M * rad) - 0.0069 * Math.sin(2 * lam * rad);
+    var dec = Math.asin(Math.sin(lam * rad) * Math.sin(23.4397 * rad));
+    var cw = (Math.sin(-0.833 * rad) - Math.sin(lat * rad) * Math.sin(dec)) / (Math.cos(lat * rad) * Math.cos(dec));
+    if (cw > 1 || cw < -1) return null;
+    var w = Math.acos(cw) / rad;
+    var toDate = function (j) { return new Date((j - 2440587.5) * 86400000); };
+    return { rise: toDate(Jt - w / 360), set: toDate(Jt + w / 360) };
+  }
+  function sunArc(p) {
+    var svg = $("sunarc"); clear(svg);
+    var now = new Date(), st = sunTimes(now, num(p.lat) ? p.lat : 39.7, num(p.lon) ? p.lon : -105);
+    if (!st) return;
+    var x0 = 30, x1 = 390, base = 104, top = 16, i, q;
+    var frac = (now - st.rise) / (st.set - st.rise), f = clamp(frac, 0, 1), up = frac > 0 && frac < 1;
+    function pt(fr) { return [x0 + (x1 - x0) * fr, base - (base - top) * Math.sin(Math.PI * fr)]; }
+    function curve(to) { var d = ""; for (i = 0; i <= 60; i++) { q = pt(to * i / 60); d += (i ? "L" : "M") + q[0].toFixed(1) + "," + q[1].toFixed(1); } return d; }
+    var g = el("linearGradient", { id: "sunfill", x1: 0, y1: 0, x2: 0, y2: 1 }, svg);
+    el("stop", { offset: "0%", "stop-color": cssVar("--solar"), "stop-opacity": ".35" }, g);
+    el("stop", { offset: "100%", "stop-color": cssVar("--solar"), "stop-opacity": "0" }, g);
+    el("line", { x1: 8, x2: 412, y1: base, y2: base, stroke: "rgba(255,255,255,.1)", "stroke-width": 1.5 }, svg);
+    el("path", { d: curve(1), fill: "none", stroke: "rgba(255,255,255,.16)", "stroke-width": 2, "stroke-dasharray": "3 6" }, svg);
+    if (f > 0) {
+      var c = curve(f);
+      el("path", { d: c + "L" + pt(f)[0].toFixed(1) + "," + base + "L" + x0 + "," + base + "Z", fill: "url(#sunfill)" }, svg);
+      el("path", { d: c, fill: "none", stroke: "var(--solar)", "stroke-width": 3, "stroke-linecap": "round" }, svg);
+    }
+    var s = pt(f);
+    el("circle", { cx: s[0], cy: s[1], r: 17, fill: up ? "rgba(242,166,13,.25)" : "rgba(255,255,255,.06)" }, svg);
+    el("circle", { cx: s[0], cy: s[1], r: 8, fill: up ? "#ffc93c" : "#5b6170", stroke: "#0d1118", "stroke-width": 2 }, svg);
+    $("sunrise").textContent = "Sunrise " + hhmm(st.rise);
+    $("sunset").textContent = "Sunset " + hhmm(st.set);
+    var left = (st.set - now) / 60000;
+    $("daylight").textContent = up ? Math.floor(left / 60) + "h " + pad(Math.floor(left % 60)) + "m of daylight left" :
+      (frac >= 1 ? "Sun is down" : "Before sunrise");
+  }
+
+  // ---------------------------------------------------------- smooth curves (monotone cubic, no overshoot)
+  function smoothPath(pts) {
+    var n = pts.length, i;
+    if (n < 2) return n ? "M" + pts[0][0] + "," + pts[0][1] : "";
+    var dx = [], m = [], t = [];
+    for (i = 0; i < n - 1; i++) { dx[i] = pts[i + 1][0] - pts[i][0]; m[i] = dx[i] ? (pts[i + 1][1] - pts[i][1]) / dx[i] : 0; }
+    t[0] = m[0]; t[n - 1] = m[n - 2];
+    for (i = 1; i < n - 1; i++) t[i] = m[i - 1] * m[i] <= 0 ? 0 : (m[i - 1] + m[i]) / 2;
+    for (i = 0; i < n - 1; i++) {
+      if (m[i] === 0) { t[i] = 0; t[i + 1] = 0; continue; }
+      var a = t[i] / m[i], b = t[i + 1] / m[i], h = a * a + b * b;
+      if (h > 9) { var k = 3 / Math.sqrt(h); t[i] = k * a * m[i]; t[i + 1] = k * b * m[i]; }
+    }
+    var d = "M" + pts[0][0].toFixed(1) + "," + pts[0][1].toFixed(1);
+    for (i = 0; i < n - 1; i++) {
+      var h3 = dx[i] / 3;
+      d += "C" + (pts[i][0] + h3).toFixed(1) + "," + (pts[i][1] + t[i] * h3).toFixed(1) + " " +
+        (pts[i + 1][0] - h3).toFixed(1) + "," + (pts[i + 1][1] - t[i + 1] * h3).toFixed(1) + " " +
+        pts[i + 1][0].toFixed(1) + "," + pts[i + 1][1].toFixed(1);
+    }
+    return d;
+  }
+  function segments(times, vals, x, y) {   // split where readings are missing
+    var segs = [], cur = [];
+    for (var i = 0; i < times.length; i++) {
+      if (!num(vals[i])) { if (cur.length) segs.push(cur); cur = []; continue; }
+      cur.push([x(toMin(times[i])), y(vals[i])]);
+    }
+    if (cur.length) segs.push(cur);
+    return segs;
+  }
+
+  // ---------------------------------------------------------- sparkline + ring (live view)
+  function drawSpark(s) {
+    var svg = $("spark"); clear(svg);
+    var c = s.curve || { time: [], solar: [] };
+    if (s.stale_day || c.time.length < 2) return;
+    var mx = 1; c.solar.forEach(function (v) { if (v > mx) mx = v; });
+    var x = function (m) { return m / 1440 * 420; }, y = function (v) { return 70 - v / mx * 54; };
+    var g = el("linearGradient", { id: "spg", x1: 0, y1: 0, x2: 0, y2: 1 }, svg);
+    el("stop", { offset: "0%", "stop-color": cssVar("--solar"), "stop-opacity": ".45" }, g);
+    el("stop", { offset: "100%", "stop-color": cssVar("--solar"), "stop-opacity": "0" }, g);
+    segments(c.time, c.solar, x, y).forEach(function (seg) {
+      var p = smoothPath(seg);
+      el("path", { d: p + "L" + seg[seg.length - 1][0] + ",74L" + seg[0][0] + ",74Z", fill: "url(#spg)" }, svg);
+      el("path", { d: p, fill: "none", stroke: "var(--solar)", "stroke-width": 2, "vector-effect": "non-scaling-stroke" }, svg);
+    });
+  }
+  function ring(pctv) {
+    var svg = $("ring"); clear(svg);
+    var r = 52, c = 2 * Math.PI * r;
+    el("circle", { cx: 62, cy: 62, r: r, fill: "none", stroke: "rgba(255,255,255,.08)", "stroke-width": 12 }, svg);
+    if (num(pctv)) {
+      var g = el("linearGradient", { id: "rgr", x1: 0, y1: 0, x2: 1, y2: 1 }, svg);
+      el("stop", { offset: "0%", "stop-color": "#ffc93c" }, g);
+      el("stop", { offset: "100%", "stop-color": "#e8590c" }, g);
+      el("circle", { cx: 62, cy: 62, r: r, fill: "none", stroke: "url(#rgr)", "stroke-width": 12, "stroke-linecap": "round",
+        "stroke-dasharray": (c * clamp(pctv, 0, 100) / 100).toFixed(1) + " " + c, transform: "rotate(-90 62 62)" }, svg);
+    }
+    el("text", { x: 62, y: 72, "text-anchor": "middle", fill: "var(--text-primary)", "font-size": 28, "font-weight": 650 }, svg)
+      .textContent = num(pctv) ? Math.round(pctv) + "%" : "–";
+  }
+
+  // ---------------------------------------------------------- big chart (today view)
+  var geo = null;
+  function niceMax(v) {
+    if (v <= 0) return 400;
+    var mag = Math.pow(10, Math.floor(Math.log(v) / Math.LN10)), st = [1, 2, 2.5, 4, 5, 10];
+    for (var i = 0; i < st.length; i++) if (st[i] * mag >= v) return st[i] * mag;
+    return 10 * mag;
+  }
+  function drawChart(s) {
+    var svg = $("chartsvg"); clear(svg);
+    var W = 1176, H = 420, pl = 56, pr = 12, pt = 10, pb = 34, cw = W - pl - pr, ch = H - pt - pb, i;
+    var empty = { time: [], solar: [], home: [], grid: [] };
+    var c = s.stale_day ? empty : (s.curve || empty), meter = s.mode === "meter", mx = 0;
+    for (i = 0; i < c.time.length; i++) mx = Math.max(mx, c.solar[i] || 0, meter ? (c.home[i] || 0) : 0);
+    var yMax = niceMax(mx * 1.08);
+    var x = function (m) { return pl + m / 1440 * cw; }, y = function (v) { return pt + ch - Math.max(0, v) / yMax * ch; };
+    geo = { x: x, y: y, c: c, meter: meter, pl: pl, cw: cw, W: W };
+
+    var defs = el("defs", {}, svg);
+    [["gs", "--solar", ".42"], ["gg", "--grid-c", ".30"]].forEach(function (d) {
+      var g = el("linearGradient", { id: d[0], x1: 0, y1: 0, x2: 0, y2: 1 }, defs);
+      el("stop", { offset: "0%", "stop-color": cssVar(d[1]), "stop-opacity": d[2] }, g);
+      el("stop", { offset: "100%", "stop-color": cssVar(d[1]), "stop-opacity": "0.02" }, g);
+    });
+    for (var k = 0; k <= 4; k++) {
+      var v = yMax * k / 4, yy = y(v);
+      el("line", { x1: pl, x2: pl + cw, y1: yy, y2: yy, stroke: "var(--grid)", "stroke-width": 1, "vector-effect": "non-scaling-stroke" }, svg);
+      el("text", { x: pl - 10, y: yy + 5, "text-anchor": "end", fill: "var(--text-muted)", "font-size": 13 }, svg)
+        .textContent = v >= 1000 ? (v / 1000) + " kW" : Math.round(v) + (k === 4 ? " W" : "");
+    }
+    for (var hr = 0; hr <= 24; hr += 3) {
+      el("text", { x: x(hr * 60), y: H - 8, "text-anchor": "middle", fill: "var(--text-muted)", "font-size": 13 }, svg)
+        .textContent = pad(hr % 24) + ":00";
+    }
+    var nd = new Date(), nm = nd.getHours() * 60 + nd.getMinutes();
+    el("line", { x1: x(nm), x2: x(nm), y1: pt, y2: pt + ch, stroke: "rgba(255,255,255,.25)", "stroke-dasharray": "3 5" }, svg);
+    el("text", { x: x(nm) + 6, y: pt + 14, fill: "var(--text-muted)", "font-size": 12 }, svg).textContent = "now";
+
+    if (!c.time.length) {
+      el("text", { x: pl + cw / 2, y: pt + ch / 2, "text-anchor": "middle", fill: "var(--text-muted)", "font-size": 18 }, svg)
+        .textContent = "The curve fills in as readings arrive today";
+      return;
+    }
+    function area(vals, fill) {
+      segments(c.time, vals, x, y).forEach(function (seg) {
+        if (seg.length < 2) return;
+        el("path", { d: smoothPath(seg) + "L" + seg[seg.length - 1][0] + "," + y(0) + "L" + seg[0][0] + "," + y(0) + "Z", fill: fill }, svg);
+      });
+    }
+    function line(vals, stroke) {
+      segments(c.time, vals, x, y).forEach(function (seg) {
+        el("path", { d: smoothPath(seg), fill: "none", stroke: stroke, "stroke-width": 2.5, "stroke-linejoin": "round",
+          "stroke-linecap": "round", "vector-effect": "non-scaling-stroke" }, svg);
+      });
+    }
+    if (meter) area(c.grid.map(function (g) { return num(g) ? Math.max(0, g) : null; }), "url(#gg)");
+    area(c.solar, "url(#gs)");
+    line(c.solar, "var(--solar)");
+    if (meter) line(c.home, "var(--home)");
+
+    var hv = el("g", { id: "hv", style: "display:none" }, svg);
+    el("line", { id: "hv-l", y1: pt, y2: pt + ch, stroke: "rgba(255,255,255,.5)", "stroke-width": 1, "vector-effect": "non-scaling-stroke" }, hv);
+    el("circle", { id: "hv-s", r: 7, fill: "var(--solar)", stroke: "#0d1118", "stroke-width": 3 }, hv);
+    if (meter) el("circle", { id: "hv-h", r: 7, fill: "var(--home)", stroke: "#0d1118", "stroke-width": 3 }, hv);
+  }
+  function scrub(evt) {
+    if (!geo || !geo.c.time.length) return;
+    var chartEl = $("chart"), box = chartEl.getBoundingClientRect(), p = evt.touches ? evt.touches[0] : evt;
+    var fx = (p.clientX - box.left) / box.width * geo.W;
+    var m = (fx - geo.pl) / geo.cw * 1440, best = 0, bd = 1e9, c = geo.c, i;
+    for (i = 0; i < c.time.length; i++) { var d = Math.abs(toMin(c.time[i]) - m); if (d < bd) { bd = d; best = i; } }
+    var xx = geo.x(toMin(c.time[best]));
+    $("hv").style.display = "";
+    $("hv-l").setAttribute("x1", xx); $("hv-l").setAttribute("x2", xx);
+    $("hv-s").setAttribute("cx", xx); $("hv-s").setAttribute("cy", geo.y(c.solar[best] || 0));
+    var html = '<div class="t">' + c.time[best] + '</div><div class="r"><span><i style="background:var(--solar)"></i>Solar</span><b>' +
+      Math.round(c.solar[best] || 0) + " W</b></div>";
+    if (geo.meter && $("hv-h")) {
+      var hm = c.home[best], gr = c.grid[best];
+      $("hv-h").setAttribute("cx", xx); $("hv-h").setAttribute("cy", geo.y(hm || 0));
+      html += '<div class="r"><span><i style="background:var(--home)"></i>Home</span><b>' + (num(hm) ? Math.round(hm) + " W" : "–") + "</b></div>";
+      html += '<div class="r"><span><i style="background:var(--grid-c)"></i>' + (gr < 0 ? "To grid" : "From grid") + "</span><b>" +
+        (num(gr) ? Math.round(Math.abs(gr)) + " W" : "–") + "</b></div>";
+    }
+    var tip = $("tip"); tip.innerHTML = html; tip.style.display = "block";
+    var wLocal = chartEl.offsetWidth, px = xx / geo.W * wLocal, left = px + 18;
+    if (left + tip.offsetWidth > wLocal) left = px - 18 - tip.offsetWidth;
+    tip.style.left = left + "px";
+  }
+  function unscrub() { scrubbing = false; var h = $("hv"); if (h) h.style.display = "none"; $("tip").style.display = "none"; }
+  var chartEl = $("chart");
+  chartEl.addEventListener("mousemove", scrub);
+  chartEl.addEventListener("mouseleave", unscrub);
+  chartEl.addEventListener("touchstart", function (e) { scrubbing = true; scrub(e); }, { passive: true });
+  chartEl.addEventListener("touchmove", scrub, { passive: true });
+  chartEl.addEventListener("touchend", function () { setTimeout(unscrub, 3000); });
+
+  // ---------------------------------------------------------- gauges (details view)
+  function gauge(id, value, lo, hi, okLo, okHi, digits) {
+    var svg = $(id); clear(svg);
+    var cx = 150, cy = 108, r = 88;
+    function at(v) { var fr = clamp((v - lo) / (hi - lo), 0, 1), a = Math.PI * (1 - fr); return [cx + r * Math.cos(a), cy - r * Math.sin(a)]; }
+    function arc(a, b, color) {
+      var p = at(a), q = at(b);
+      el("path", { d: "M" + p[0].toFixed(1) + "," + p[1].toFixed(1) + " A" + r + "," + r + " 0 0 1 " + q[0].toFixed(1) + "," + q[1].toFixed(1),
+        fill: "none", stroke: color, "stroke-width": 12, "stroke-linecap": "round" }, svg);
+    }
+    arc(lo, hi, "rgba(255,255,255,.08)");
+    arc(okLo, okHi, "rgba(47,191,113,.4)");
+    if (num(value)) {
+      var p = at(value);
+      el("line", { x1: cx, y1: cy, x2: p[0], y2: p[1], stroke: "var(--text-primary)", "stroke-width": 3, "stroke-linecap": "round" }, svg);
+      el("circle", { cx: p[0], cy: p[1], r: 8, fill: "var(--text-primary)", stroke: "#0d1118", "stroke-width": 3 }, svg);
+    }
+    el("circle", { cx: cx, cy: cy, r: 6, fill: "var(--text-secondary)" }, svg);
+    el("text", { x: cx - r, y: cy + 24, "text-anchor": "middle", fill: "var(--text-muted)", "font-size": 12 }, svg).textContent = lo.toFixed(digits);
+    el("text", { x: cx + r, y: cy + 24, "text-anchor": "middle", fill: "var(--text-muted)", "font-size": 12 }, svg).textContent = hi.toFixed(digits);
+  }
+
+  // ---------------------------------------------------------- render
+  function render(p) {
+    if (p.needs_setup) { location.href = "/setup"; return; }
+    var first = !last;
+    last = p;
+    document.title = p.title;
+    $("title").textContent = p.title;
+    var s = p.snapshot, pill = $("pill"), txt;
+
+    pill.className = "pill";
+    if (!s) {
+      txt = p.error || "Waiting for the first reading…";
+      if (p.error) pill.className = "pill error";
+    } else {
+      var age = Math.max(0, Math.round((Date.now() - new Date(s.fetched_at).getTime()) / 60000));
+      txt = age < 1 ? "Live · updated just now" : "Live · updated " + age + " min ago";
+      if (age * 60 > 3 * (p.poll_seconds || 180)) { pill.className = "pill stale"; txt = "Last update " + age + " min ago"; }
+      if (p.error) pill.className = "pill error";
+      if (s.stale_day) { pill.className = "pill stale"; txt = "Waiting for today's first reading"; }
+    }
+    $("pill-text").innerHTML = (p.demo ? '<span class="demo-tag">DEMO</span> · ' : "") + txt;
+    var b = $("banner");
+    if (p.error && s) { b.textContent = p.error; b.className = "banner show"; } else b.className = "banner";
+    if (!s) return;
+    if (first) sunArc(p);
+
+    // live
+    renderFlow(s);
+    drawSpark(s);
+    var t = s.stale_day ? {} : (s.today || {}), partial = !!s.today_since, i;
+    tween("s-prod", t.produced, 2);
+    var c = s.curve || { time: [], solar: [] }, peak = 0, peakT = "";
+    if (!s.stale_day) for (i = 0; i < c.solar.length; i++) if (c.solar[i] > peak) { peak = c.solar[i]; peakT = c.time[i]; }
+    $("s-peak").textContent = peak > 0 ? "Peak " + Math.round(peak) + " W at " + peakT : "No sunshine recorded yet today";
+    var cons = partial ? null : t.consumed;
+    var own = num(cons) && cons > 0 ? clamp(((t.produced || 0) - (t.exported || 0)) / cons * 100, 0, 100) : null;
+    ring(own);
+    $("s-cons").innerHTML = num(cons) ? kwhHtml(cons) : (partial ? "from tomorrow" : "–");
+    $("s-imp").innerHTML = kwhHtml(t.imported);
+
+    // today
+    $("c-prod").innerHTML = kwhHtml(t.produced);
+    $("c-cons").innerHTML = kwhHtml(cons);
+    $("c-imp").innerHTML = kwhHtml(t.imported);
+    $("c-exp").innerHTML = kwhHtml(t.exported);
+    $("c-peak").innerHTML = peak > 0 ? Math.round(peak) + "<small>W</small>" : "–";
+    var mb = $("mixbar").children;
+    mb[0].style.width = (own === null ? 0 : own) + "%";
+    mb[1].style.width = (own === null ? 0 : 100 - own) + "%";
+    $("mix-a").textContent = own === null ? (partial ? "The energy mix starts counting tomorrow (first day)" : "Energy mix") :
+      Math.round(own) + "% of home energy from your panels";
+    $("mix-b").textContent = own === null ? "" : Math.round(100 - own) + "% from the grid";
+    if (view === 1) drawChart(s);
+
+    // details
+    var m = s.meter || {};
+    tween("d-volt", m.voltage, 1);
+    tween("d-freq", m.frequency, 2);
+    tween("d-amp", m.current, 2);
+    var eu = num(m.voltage) && m.voltage > 170, hz50 = num(m.frequency) && m.frequency < 55;
+    if (eu) gauge("g-volt", m.voltage, 200, 260, 216, 244, 0); else gauge("g-volt", m.voltage, 108, 132, 114, 126, 0);
+    $("volt-note").textContent = eu ? "Normal range 216 – 244 V" : "Normal range 114 – 126 V";
+    if (hz50) gauge("g-freq", m.frequency, 49.5, 50.5, 49.9, 50.1, 1); else gauge("g-freq", m.frequency, 59.5, 60.5, 59.9, 60.1, 1);
+    $("freq-note").textContent = "Should stay very close to " + (hz50 ? "50.00" : "60.00") + " Hz";
+    $("d-pf").textContent = num(m.pf) ? "Power factor " + m.pf.toFixed(2) + " · " + Math.round(Math.abs(s.now.grid || 0)) + " W on the grid line" : "";
+    var chs = s.channels || [], capIn = (s.capacity || 600) / Math.max(1, chs.length || 2);
+    if (chs.length) {
+      var h = "";
+      chs.forEach(function (w, idx) {
+        h += '<div class="inp"><div class="row"><span>Input ' + (idx + 1) + '</span><b class="num">' + Math.round(w) +
+          ' W</b></div><div class="bar"><div style="width:' + clamp(w / capIn * 100, 0, 100).toFixed(1) + '%"></div></div></div>';
+      });
+      $("inputs").innerHTML = h;
+      var lo = Math.min.apply(null, chs), hi = Math.max.apply(null, chs);
+      $("inputs-note").textContent = hi > 40 && lo < hi * 0.25 ? "One input is much lower: shade, angle or a loose connector?" :
+        (hi > 0 ? "Both inputs are producing" : "The inverter is not producing right now");
+    } else {
+      $("inputs").innerHTML = '<div class="note">Per-input power appears after the next update</div>';
+      $("inputs-note").textContent = "";
+    }
+    var sh = "", mh = "";
+    (s.footer || []).forEach(function (fo) {
+      var row = "<div><span>" + fo.k.replace("Meter: bought", "Bought").replace("Meter: ", "") + '</span><b class="num">' + (num(fo.v) ? fo.v.toFixed(fo.v < 100 ? 1 : 0) : "–") +
+        "<small>kWh</small></b></div>" + (fo.note ? '<div><span class="k">' + fo.note + "</span></div>" : "");
+      if (fo.k.indexOf("Meter") === 0) mh += row; else sh += row;
+    });
+    $("tot-solar").innerHTML = sh || '<div class="note">Available after the first update</div>';
+    $("tot-meter").innerHTML = mh || '<div class="note">No meter data yet</div>';
+    $("d-upd").textContent = "Cloud reading " + (s.now.time || "") + " · refreshed every " + Math.round((p.poll_seconds || 180) / 60) + " min";
+  }
+
+  // ---------------------------------------------------------- history view
+  var H = { data: null, range: "30", sel: null, loadedAt: 0 };
+  var MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  function dateLabel(iso, long) {
+    var p = iso.split("-"), d = new Date(+p[0], +p[1] - 1, +(p[2] || 1));
+    if (p.length === 2) return MONTHS[d.getMonth()] + " " + p[0];
+    return long ? DAYS[d.getDay()] + ", " + MONTHS[d.getMonth()] + " " + d.getDate() + ", " + p[0] : MON[d.getMonth()] + " " + d.getDate();
+  }
+  function money(v, cur) { return num(v) ? cur + v.toFixed(2) : "–"; }
+  function solarUsed(e) { return num(e.produced) ? Math.max(0, e.produced - (e.exported || 0)) : null; }
+  function loadHistory(force) {
+    if (!force && Date.now() - H.loadedAt < 120000 && H.data) { renderHistory(); return; }
+    var xhr = new XMLHttpRequest();
+    xhr.open("GET", "/api/history?t=" + Date.now());
+    xhr.onload = function () { try { H.data = JSON.parse(xhr.responseText); H.loadedAt = Date.now(); renderHistory(); } catch (e) { console.error(e); } };
+    xhr.send();
+  }
+  function rows() {
+    var days = (H.data && H.data.days) || [];
+    if (H.range !== "m") return days.slice(-(+H.range));
+    var byM = {}, order = [];
+    days.forEach(function (d) {
+      var k = d.date.slice(0, 7);
+      if (!byM[k]) { byM[k] = { date: k, produced: 0, consumed: 0, imported: 0, exported: 0, peak: 0, n: 0, full: 0 }; order.push(k); }
+      var m = byM[k];
+      m.produced += d.produced || 0; m.exported += d.exported || 0; m.n++;
+      if (!d.partial && num(d.consumed)) { m.consumed += d.consumed; m.imported += d.imported || 0; m.full++; }
+      if ((d.peak || 0) > m.peak) { m.peak = d.peak; m.peak_time = d.date; }
+    });
+    return order.map(function (k) { var m = byM[k]; if (!m.full) { m.consumed = null; m.imported = null; } return m; });
+  }
+  function renderHistory() {
+    var d = H.data;
+    if (!d) return;
+    var days = d.days || [], cur = d.currency || "$", price = d.price || 0;
+    var total = 0, full = 0, best = null, solarHome = 0, homeAll = 0, saved = 0;
+    days.forEach(function (e) {
+      total += e.produced || 0;
+      saved += (solarUsed(e) || 0) * price;
+      if (!e.partial && num(e.consumed) && e.date !== d.today) { full++; solarHome += solarUsed(e) || 0; homeAll += e.consumed; }
+      if (e.date !== d.today && (!best || (e.produced || 0) > (best.produced || 0))) best = e;
+    });
+    var counted = days.filter(function (e) { return e.date !== d.today; }).length;
+    $("h-total").innerHTML = kwhHtml(total);
+    $("h-avg").innerHTML = counted ? kwhHtml(days.filter(function (e) { return e.date !== d.today; })
+      .reduce(function (a, e) { return a + (e.produced || 0); }, 0) / counted) : "–";
+    $("h-best").innerHTML = best && best.produced ? kwh(best.produced) + "<small>" + dateLabel(best.date) + "</small>" : "–";
+    $("h-share").innerHTML = homeAll > 0 ? Math.round(solarHome / homeAll * 100) + "<small>%</small>" : "–";
+    $("h-save").innerHTML = money(saved, cur);
+    $("h-save").previousElementSibling.textContent = "Est. savings · " + cur + price.toFixed(2) + "/kWh";
+    drawHistory();
+    if (!H.sel || !rows().some(function (r) { return r.date === H.sel; })) {
+      var rs = rows(); if (rs.length) selectRow(rs[rs.length - 1].date);
+    } else selectRow(H.sel);
+  }
+  function drawHistory() {
+    var svg = $("hsvg"); clear(svg);
+    var rs = rows(), W = 786, Hh = 420, pl = 48, pr = 8, pt = 14, pb = 40, cw = W - pl - pr, chh = Hh - pt - pb;
+    $("h-title").innerHTML = (H.range === "m" ? "Monthly energy" : "Daily energy") + ' <span class="k">· tap a bar for details</span>';
+    if (!rs.length) {
+      el("text", { x: W / 2, y: Hh / 2, "text-anchor": "middle", class: "empty" }, svg).textContent = "History builds up from today – check back tomorrow";
+      return;
+    }
+    var mx = 0;
+    rs.forEach(function (r) { mx = Math.max(mx, num(r.consumed) ? r.consumed : 0, r.produced || 0); });
+    var yMax = niceMax(mx * 1.1), y = function (v) { return pt + chh - v / yMax * chh; };
+    for (var k = 0; k <= 4; k++) {
+      var v = yMax * k / 4;
+      el("line", { x1: pl, x2: W - pr, y1: y(v), y2: y(v), stroke: "var(--grid)" }, svg);
+      el("text", { x: pl - 8, y: y(v) + 4, "text-anchor": "end", fill: "var(--text-muted)", "font-size": 12 }, svg)
+        .textContent = (v % 1 ? v.toFixed(1) : v) + (k === 4 ? " kWh" : "");
+    }
+    var slot = cw / Math.max(rs.length, 7), bw = Math.max(3, Math.min(34, slot * 0.68)), r = Math.min(4, bw / 2);
+    var every = Math.ceil(rs.length / (H.range === "m" ? 12 : 8));
+    rs.forEach(function (row, i) {
+      var x = pl + slot * i + (slot - bw) / 2, g = el("g", { class: "bar", "data-d": row.date }, svg);
+      el("rect", { x: pl + slot * i, y: pt, width: slot, height: chh + 4, fill: "transparent" }, g);   // big touch target
+      var used = solarUsed(row) || 0;
+      if (num(row.consumed) && !row.partial) {
+        var grid = Math.max(0, row.consumed - used);
+        el("rect", { x: x, y: y(used + grid), width: bw, height: Math.max(0, y(used) - y(used + grid) - (grid > 0 && used > 0 ? 2 : 0)), rx: r, fill: "var(--grid-c)" }, g);
+        el("rect", { x: x, y: y(used), width: bw, height: Math.max(0, y(0) - y(used)), rx: r, fill: "var(--solar)" }, g);
+      } else {
+        el("rect", { x: x, y: y(row.produced || 0), width: bw, height: Math.max(0, y(0) - y(row.produced || 0)), rx: r, fill: "rgba(242,166,13,.45)" }, g);
+      }
+      if ((rs.length - 1 - i) % every === 0) {
+        el("text", { x: x + bw / 2, y: Hh - 16, "text-anchor": "middle", fill: "var(--text-muted)", "font-size": 12 }, svg)
+          .textContent = H.range === "m" ? MON[+row.date.slice(5, 7) - 1] + " " + row.date.slice(2, 4) : dateLabel(row.date);
+      }
+    });
+  }
+  function selectRow(date) {
+    H.sel = date;
+    var bars = $("hsvg").querySelectorAll(".bar");
+    for (var i = 0; i < bars.length; i++) bars[i].style.opacity = bars[i].getAttribute("data-d") === date ? 1 : 0.45;
+    var row = null; rows().forEach(function (r) { if (r.date === date) row = r; });
+    if (!row) return;
+    var cur = (H.data && H.data.currency) || "$", price = (H.data && H.data.price) || 0, month = H.range === "m";
+    $("hd-kind").textContent = month ? "Selected month" : (date === (H.data && H.data.today) ? "Today so far" : "Selected day");
+    $("hd-date").textContent = dateLabel(date, true);
+    $("hd-prod").innerHTML = kwhHtml(row.produced);
+    var okCons = num(row.consumed) && !row.partial;
+    $("hd-cons").innerHTML = okCons ? kwhHtml(row.consumed) : "–";
+    $("hd-imp").innerHTML = okCons ? kwhHtml(row.imported) : "–";
+    $("hd-peak").innerHTML = row.peak ? Math.round(row.peak) + "<small>W" + (month ? "" : (row.peak_time ? " " + row.peak_time : "")) + "</small>" : "–";
+    $("hd-share").innerHTML = okCons && row.consumed > 0 ? Math.round(clamp((solarUsed(row) || 0) / row.consumed * 100, 0, 100)) + "<small>%</small>" : "–";
+    $("hd-save").innerHTML = money((solarUsed(row) || 0) * price, cur);
+    var svg = $("dsvg"); clear(svg);
+    if (month) { drawMonthMini(svg, date); return; }
+    var xhr = new XMLHttpRequest();
+    xhr.open("GET", "/api/history/day?date=" + date);
+    xhr.onload = function () {
+      if (H.sel !== date || xhr.status !== 200) return;
+      var e = JSON.parse(xhr.responseText), c = e.curve || [];
+      clear(svg);
+      if (c.length < 2) return;
+      var mxv = 1; c.forEach(function (q) { mxv = Math.max(mxv, q[1] || 0, q[2] || 0); });
+      var x = function (m) { return m / 1440 * 324; }, y = function (v) { return 146 - v / mxv * 130; };
+      var t = c.map(function (q) { return q[0]; });
+      var g = el("linearGradient", { id: "dg", x1: 0, y1: 0, x2: 0, y2: 1 }, svg);
+      el("stop", { offset: "0%", "stop-color": cssVar("--solar"), "stop-opacity": ".45" }, g);
+      el("stop", { offset: "100%", "stop-color": cssVar("--solar"), "stop-opacity": "0" }, g);
+      segments(t, c.map(function (q) { return q[1]; }), x, y).forEach(function (seg) {
+        var p = smoothPath(seg);
+        el("path", { d: p + "L" + seg[seg.length - 1][0] + ",150L" + seg[0][0] + ",150Z", fill: "url(#dg)" }, svg);
+        el("path", { d: p, fill: "none", stroke: "var(--solar)", "stroke-width": 2, "vector-effect": "non-scaling-stroke" }, svg);
+      });
+      segments(t, c.map(function (q) { return q[2]; }), x, y).forEach(function (seg) {
+        el("path", { d: smoothPath(seg), fill: "none", stroke: "var(--home)", "stroke-width": 2, "vector-effect": "non-scaling-stroke", opacity: .9 }, svg);
+      });
+    };
+    xhr.send();
+  }
+  function drawMonthMini(svg, month) {
+    var ds = ((H.data && H.data.days) || []).filter(function (d) { return d.date.slice(0, 7) === month; });
+    if (!ds.length) return;
+    var mx = 0.1; ds.forEach(function (d) { mx = Math.max(mx, d.produced || 0); });
+    var n = 31, slot = 324 / n;
+    ds.forEach(function (d) {
+      var i = +d.date.slice(8, 10) - 1, h = (d.produced || 0) / mx * 130;
+      el("rect", { x: i * slot + 1, y: 146 - h, width: slot - 2, height: h, rx: 2, fill: "var(--solar)" }, svg);
+    });
+  }
+  $("hseg").addEventListener("click", function (e) {
+    var r = e.target.getAttribute("data-r"); if (!r) return;
+    H.range = r;
+    var kids = $("hseg").children; for (var i = 0; i < kids.length; i++) kids[i].classList.toggle("on", kids[i].getAttribute("data-r") === r);
+    H.sel = null; renderHistory();
+  });
+  $("hsvg").addEventListener("click", function (e) {
+    var n = e.target; while (n && n !== this && !n.getAttribute("data-d")) n = n.parentNode;
+    if (n && n.getAttribute && n.getAttribute("data-d")) selectRow(n.getAttribute("data-d"));
+  });
+  setInterval(function () { if (view === 2) loadHistory(true); }, 300000);
+
+  // ---------------------------------------------------------- data loop
+  function load() {
+    var xhr = new XMLHttpRequest();
+    xhr.open("GET", "/api/data?t=" + Date.now());
+    xhr.onload = function () { try { render(JSON.parse(xhr.responseText)); } catch (e) { console.error(e); } };
+    xhr.onerror = function () { $("pill").className = "pill error"; $("pill-text").textContent = "Dashboard server not reachable"; };
+    xhr.send();
+  }
+  buildFlow();
+  var startView = { "#live": 0, "#today": 1, "#history": 2, "#details": 3 }[location.hash];
+  if (startView) {   // e.g. http://server:8095/#history
+    $("stage").classList.add("notrans"); show(startView);
+    setTimeout(function () { $("stage").classList.remove("notrans"); }, 1500);
+  }
+  tick(); setInterval(tick, 10000);
+  load(); setInterval(load, 30000);
+  setTimeout(function () { location.reload(); }, 6 * 3600 * 1000);  // pick up new versions
+})();
+</script>
+</body>
+</html>

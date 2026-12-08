@@ -1,0 +1,50 @@
+# ZimaOS / CasaOS: App Store -> Custom Install -> Import -> paste this file.
+# Every restart downloads the newest version from GitHub (keeps the saved
+# copy if GitHub can't be reached). After the first start, open
+# http://<your-server>:8095/setup once and enter your AP EasyPower login.
+name: solar-dashboard
+services:
+  solar-dashboard:
+    image: python:3.12-alpine
+    container_name: solar-dashboard
+    restart: unless-stopped
+    ports:
+      - "8095:8080"
+    volumes:
+      - /DATA/AppData/solar-dashboard:/data
+    environment:
+      TZ: "America/Denver"
+      LATITUDE: "39.7"
+      LONGITUDE: "-105.0"
+      POLL_SECONDS: "180"
+      GRID_SIGN: "1"
+      ELECTRICITY_PRICE: "0.15"
+      DASHBOARD_TITLE: "Solar"
+      DATA_DIR: "/data"
+      PORT: "8080"
+      PYTHONUNBUFFERED: "1"
+      PYTHONPATH: "/data/pylib"
+      APP_SOURCE: "https://raw.githubusercontent.com/msterrek/solar-dashboard/main/app/"
+    command:
+      - sh
+      - -c
+      - |
+        mkdir -p /data/app/static
+        python - <<'PY' || echo "Could not update, using saved app"
+        import os, urllib.request
+        base = os.environ["APP_SOURCE"]
+        files = {f: urllib.request.urlopen(base + f, timeout=20).read() for f in ("server.py", "static/index.html")}
+        for f, data in files.items():
+            open("/data/app/" + f, "wb").write(data)
+        print("App updated from GitHub")
+        PY
+        [ -f /data/app/server.py ] || exit 1
+        [ -d /data/pylib/cryptography ] || pip install --no-cache-dir --target /data/pylib cryptography tzdata
+        exec python /data/app/server.py
+x-casaos:
+  title:
+    en_us: Solar Dashboard
+  description:
+    en_us: Live APsystems EZ1 + APmeter dashboard for Echo Show and other screens
+  port_map: "8095"
+  index: /

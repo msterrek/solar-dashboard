@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+data/
+.data/
+dist/
+tools/
+*.local.*
+credentials.json
+state.json
+history.json
