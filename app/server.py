@@ -153,6 +153,15 @@ class History:
             pass
         except Exception as e:
             log("Could not read history:", e)
+        fixed = 0
+        for d, e in self.days.items():
+            measured = integrate_kwh(e.get("curve") or [], max_gap_min=30)
+            if measured > (e.get("produced") or 0) + 0.02:
+                e["produced"] = round(measured, 3)
+                fixed += 1
+        if fixed:
+            log("Repaired solar total of %d saved day(s) from their power curve" % fixed)
+            self.save()
 
     def save(self):
         try:
@@ -196,8 +205,25 @@ def downsample(samples, minutes=15):
     return out
 
 
+def integrate_kwh(rows, idx=1, max_gap_min=20):
+    """kWh from [time, solar, home, grid] rows (trapezoid rule, skips long gaps)."""
+    total, last = 0.0, None
+    for r in rows:
+        if r[idx] is None:
+            continue
+        h, m = r[0].split(":")
+        t = int(h) * 60 + int(m)
+        if last and 0 < t - last[0] <= max_gap_min:
+            total += (r[idx] + last[1]) / 2 * (t - last[0]) / 60 / 1000
+        last = (t, r[idx])
+    return total
+
+
 def summarize_day(snap, samples):
-    t = snap.get("today") or {}
+    t = dict(snap.get("today") or {})
+    measured = integrate_kwh(samples)
+    if measured > (t.get("produced") or 0) + 0.02:
+        t["produced"] = round(measured, 3)
     peak, peak_time = 0.0, None
     for row in samples:
         if row[1] is not None and row[1] > peak:
@@ -367,10 +393,13 @@ def poll_once():
                 stats[inv["id"]] = {k: f(st.get(k)) for k in ("todayEnergy", "monthEnergy", "lifetimeEnergy")}
             except Offline:
                 pass
-        STATE.data["stats"], STATE.data["stats_at"] = stats, time.time()
-    if not inv_online:  # asleep: keep today's last known total (0 after midnight)
-        prev = STATE.data.get("snapshot") or {}
-        solar_today = (prev.get("today") or {}).get("produced") or 0.0 if prev.get("day") == day else 0.0
+        STATE.data["stats"], STATE.data["stats_at"], STATE.data["stats_day"] = stats, time.time(), day
+    # Today's production can only go up during a day. After sunset the cloud
+    # reports the inverter's "energy today" as 0, which must not wipe the total.
+    prev = STATE.data.get("snapshot") or {}
+    prev_today = ((prev.get("today") or {}).get("produced") or 0.0) if prev.get("day") == day else 0.0
+    stats_today = sum((s.get("todayEnergy") or 0) for s in stats.values())         if stats and time.time() - STATE.data.get("stats_at", 0) < 3600 and STATE.data.get("stats_day") == day else 0.0
+    solar_today = max(solar_today, prev_today, stats_today)
 
     # --- meter
     meter = None
@@ -675,7 +704,20 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         path = urllib.parse.urlparse(self.path).path
-        if path == "/api/history":
+        if path == "/api/history.csv":
+            rows = ["date,produced_kwh,home_used_kwh,from_grid_kwh,to_grid_kwh,peak_w,peak_time,partial_day"]
+            for e in history_payload()["days"]:
+                rows.append(",".join("" if v is None else (("%.3f" % v) if isinstance(v, float) else str(v)) for v in (
+                    e["date"], e.get("produced"), e.get("consumed"), e.get("imported"), e.get("exported"),
+                    e.get("peak"), e.get("peak_time"), e.get("partial"))))
+            body = ("\r\n".join(rows) + "\r\n").encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/csv; charset=utf-8")
+            self.send_header("Content-Disposition", 'attachment; filename="solar-history.csv"')
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        elif path == "/api/history":
             self.send(200, json.dumps(history_payload()).encode(), "application/json")
         elif path == "/api/history/day":
             q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
